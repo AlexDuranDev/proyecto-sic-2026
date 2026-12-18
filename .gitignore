@@ -7,9 +7,3 @@ venv/
 data/raw/*.csv
 data/raw/*.parquet
 data/processed/*.csv
-# Entornos virtuales
-.venv/
-
-# Archivos privados de organizacion (no subir)
-CLAUDE.md
-notas/
