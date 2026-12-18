@@ -38,3 +38,25 @@ def test_seleccion_desempata_con_davies_bouldin(tabla):
 
 def test_seleccion_devuelve_none_si_nada_cumple(tabla):
     assert seleccionar_configuracion(tabla.assign(ari_mediana=0.1)) is None
+
+
+def test_rejilla_eps_contiene_rodilla(U_s1, w_s1):
+    from src.emix.seleccion import rejilla_eps
+    eps, rodilla = rejilla_eps(distancia_gower(U_s1), w_s1, 1107)
+    assert rodilla > 0 and np.isclose(eps, rodilla).any()
+    assert (eps > 0).all() and (np.diff(eps) > 0).all() and len(eps) >= 12
+
+
+def test_busqueda_secuencial_igual_a_regla_completa(U_s1, w_s1):
+    from src.emix.seleccion import buscar_configuracion
+    reps = {"gower": distancia_gower(U_s1)}
+    tabla, elegida, aris = buscar_configuracion(U_s1, w_s1, reps, fracciones=[0.005, 0.01], n_rep=10)
+    assert {"silueta", "silueta_propia", "ari_mediana"} <= set(tabla.columns)
+    # regla completa: ARI de TODOS los candidatos del criterio 2, con la misma semilla
+    cand = tabla[tabla.n_clusters.between(3, 15) & (tabla.ruido <= 0.10)]
+    completa = tabla.copy()
+    for i, r in cand.iterrows():
+        completa.loc[i, "ari_mediana"] = np.median(
+            estabilidad_bootstrap(reps["gower"], w_s1, r.eps, int(r.min_samples), n_rep=10))
+    esperada = seleccionar_configuracion(completa)
+    assert elegida is not None and esperada is not None and elegida.name == esperada.name
