@@ -7,7 +7,7 @@ from sklearn.metrics import adjusted_rand_score, davies_bouldin_score, silhouett
 
 from src.emix.evaluacion import (
     ari_ponderado, asociacion_chi2, davies_bouldin_ponderado, ic_wilson,
-    silueta_ponderada, tabla_posthoc, tasas_estandarizadas_edad,
+    silueta_ponderada, smr_edad, tabla_posthoc,
 )
 
 
@@ -57,16 +57,29 @@ def test_ic_wilson_valor_conocido():
     assert np.isclose(lo, 0.0552, atol=1e-4) and np.isclose(hi, 0.1744, atol=1e-4)
 
 
-def test_estandarizacion_neutraliza_edad():
+def test_smr_neutraliza_edad():
     rng = np.random.default_rng(0)
     edad = rng.integers(0, 40, 200_000)
-    # mismas edades posibles, pero el clúster 1 concentra a los mayores
-    etiquetas = (rng.random(edad.size) < edad / 39).astype(int)
-    desenlace = rng.random(edad.size) < (0.05 + 0.004 * edad)          # riesgo que solo depende de la edad
-    crudas = pd.Series(desenlace).groupby(etiquetas).mean()
-    tasas = tasas_estandarizadas_edad(etiquetas, edad, desenlace)
-    assert abs(crudas.loc[0] - crudas.loc[1]) > 0.03                    # sin ajustar difieren
-    assert abs(tasas.loc[0] - tasas.loc[1]) < 0.01                      # ajustadas por edad coinciden
+    etiquetas = (rng.random(edad.size) < edad / 39).astype(int)      # el clúster 1 concentra a los mayores
+    desenlace = rng.random(edad.size) < (0.05 + 0.004 * edad)        # riesgo que solo depende de la edad
+    t = smr_edad(etiquetas, edad, desenlace)
+    assert np.allclose(t.loc[[0, 1], "smr"], 1.0, atol=0.03)
+
+
+def test_smr_no_se_distorsiona_con_pocos_jovenes():
+    # Regresión del hallazgo de revisión: un grupo de adultos 50–60 con riesgo doble y 7 niños;
+    # la estandarización directa daba un peso enorme a esos 7 niños. El SMR debe recuperar ≈ 2.
+    rng = np.random.default_rng(1)
+    edad_base = rng.integers(0, 80, 1_000_000)   # la referencia interna incluye al grupo: que pese poco
+    riesgo = lambda e: 0.05 + 0.003 * e
+    y_base = rng.random(edad_base.size) < riesgo(edad_base)
+    edad_g = np.r_[rng.integers(50, 61, 3_000), rng.integers(0, 15, 7)]
+    y_g = rng.random(edad_g.size) < np.minimum(2 * riesgo(edad_g), 1)
+    et = np.r_[np.zeros(edad_base.size, int), np.ones(edad_g.size, int)]
+    t = smr_edad(et, np.r_[edad_base, edad_g], np.r_[y_base, y_g])
+    assert abs(t.loc[1, "smr"] - 2.0) < 0.15
+    assert t.loc[1, "smr_lo"] < t.loc[1, "smr"] < t.loc[1, "smr_hi"]
+    assert {"observados", "esperados", "tasa_ajustada"} <= set(t.columns)
 
 
 def test_tabla_posthoc_ruido_y_lift():

@@ -47,9 +47,19 @@ def estabilidad_bootstrap(D: np.ndarray, pesos: np.ndarray, eps: float, min_samp
     aris = np.empty(n_rep)
     for r in range(n_rep):
         w_rep = rng.multinomial(total, pesos / pesos.sum())
-        rep = ajustar_dbscan(D, w_rep, eps, min_samples)
-        aris[r] = ari_ponderado(ref, rep, pesos)   # se compara sobre la cohorte original
+        aris[r] = ari_replica(D, pesos, ref, w_rep, eps, min_samples)
     return aris
+
+
+def ari_replica(D: np.ndarray, pesos: np.ndarray, ref: np.ndarray, w_rep: np.ndarray,
+                eps: float, min_samples: int) -> float:
+    """ARI de una réplica: los vectores ausentes (peso 0) se excluyen del ajuste y de la comparación.
+
+    Si se dejaran con peso 0, sklearn los seguiría tratando como núcleo y podrían unir clústeres.
+    """
+    m = np.asarray(w_rep) > 0
+    rep = ajustar_dbscan(D[np.ix_(m, m)], np.asarray(w_rep)[m], eps, min_samples)
+    return ari_ponderado(np.asarray(ref)[m], rep, np.asarray(pesos)[m])
 
 
 def _cumple_forma(tabla: pd.DataFrame) -> pd.Series:
@@ -67,6 +77,17 @@ def seleccionar_configuracion(tabla: pd.DataFrame) -> pd.Series | None:
     if ok.empty:
         return None
     return _ordenar(ok).iloc[0]
+
+
+def resolver_configuracion(tabla: pd.DataFrame, elegida: pd.Series | None) -> tuple[pd.Series | None, bool]:
+    """Devuelve (configuración, cumple_regla). Sin elegida, usa la más estable evaluada, marcada como no cumple;
+    si no se evaluó ninguna (nada cumple la forma), devuelve (None, False)."""
+    if elegida is not None:
+        return elegida, True
+    evaluadas = tabla.dropna(subset=["ari_mediana"])
+    if evaluadas.empty:
+        return None, False
+    return evaluadas.sort_values("ari_mediana", ascending=False, kind="stable").iloc[0], False
 
 
 def rejilla_eps(D: np.ndarray, pesos: np.ndarray, min_samples: int) -> tuple[np.ndarray, float]:

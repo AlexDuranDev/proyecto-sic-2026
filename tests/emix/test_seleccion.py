@@ -60,3 +60,25 @@ def test_busqueda_secuencial_igual_a_regla_completa(U_s1, w_s1):
             estabilidad_bootstrap(reps["gower"], w_s1, r.eps, int(r.min_samples), n_rep=10))
     esperada = seleccionar_configuracion(completa)
     assert elegida is not None and esperada is not None and elegida.name == esperada.name
+
+
+def test_replica_excluye_vectores_ausentes():
+    # Regresión del hallazgo de revisión: un vector con peso 0 en la réplica no debe unir clústeres.
+    from src.emix.seleccion import ari_replica
+    D = np.array([[0, 1, 2], [1, 0, 1], [2, 1, 0]], float)
+    pesos = np.array([5, 5, 5])
+    ref = np.array([0, 0, 0])                 # completo: la cadena 0–1–2 forma un solo clúster
+    assert np.isclose(ari_replica(D, pesos, ref, np.array([5, 0, 5]), eps=1.0, min_samples=5), 0.0)
+
+
+def test_resolver_sin_candidatos_evaluados(tabla):
+    from src.emix.seleccion import resolver_configuracion
+    conf, cumple = resolver_configuracion(tabla.assign(ari_mediana=np.nan), None)
+    assert conf is None and cumple is False
+
+
+def test_resolver_respaldo_marca_no_cumple(tabla):
+    from src.emix.seleccion import resolver_configuracion
+    t = tabla.assign(ari_mediana=[0.5, 0.7, np.nan])
+    conf, cumple = resolver_configuracion(t, None)
+    assert cumple is False and conf.ari_mediana == 0.7

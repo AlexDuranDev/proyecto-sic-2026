@@ -5,7 +5,7 @@ sobre las filas expandidas (verificado contra scikit-learn en las pruebas).
 """
 import numpy as np
 import pandas as pd
-from scipy.stats import chi2_contingency
+from scipy.stats import chi2, chi2_contingency
 
 RUIDO = "Ruido"
 CORTES_EDAD = list(range(0, 100, 5)) + [101]  # 0–4, …, 90–94, 95–100
@@ -121,21 +121,26 @@ def tabla_posthoc(etiquetas_pacientes: np.ndarray, validacion: pd.DataFrame) -> 
     return t.loc[_orden(t.index)]
 
 
-def tasas_estandarizadas_edad(etiquetas_pacientes: np.ndarray, edad: np.ndarray,
-                              desenlace: np.ndarray) -> pd.Series:
-    """Estandarización directa por edad (grupos quinquenales; población estándar = cohorte completa)."""
+def smr_edad(etiquetas_pacientes: np.ndarray, edad: np.ndarray, desenlace: np.ndarray,
+             alfa: float = 0.05) -> pd.DataFrame:
+    """Estandarización indirecta por edad (grupos quinquenales; referencia = cohorte completa).
+
+    SMR = observados / esperados, donde esperados = Σ tasa de la cohorte en el estrato × pacientes del
+    grupo en ese estrato. A diferencia del método directo, no da peso a estratos casi vacíos del grupo.
+    IC exacto de Poisson para los observados. `tasa_ajustada` = SMR × tasa global.
+    """
     estrato = pd.cut(np.asarray(edad), CORTES_EDAD, right=False)
     df = pd.DataFrame({"grupo": _nombres(etiquetas_pacientes).to_numpy(), "estrato": estrato,
                        "y": np.asarray(desenlace, dtype=float)})
-    estandar = df["estrato"].value_counts(normalize=True)
-    tasas = df.groupby(["grupo", "estrato"], observed=True)["y"].mean()
-    res = {}
-    for nombre in df["grupo"].unique():
-        t = tasas.loc[nombre]
-        pesos = estandar.loc[t.index]
-        res[nombre] = float((t * pesos).sum() / pesos.sum())   # renormaliza si faltan estratos
-    s = pd.Series(res)
-    return s.loc[_orden(s.index)]
+    tasa_ref = df.groupby("estrato", observed=True)["y"].mean()
+    df["esperado"] = df["estrato"].map(tasa_ref).astype(float)
+    t = df.groupby("grupo").agg(observados=("y", "sum"), esperados=("esperado", "sum"))
+    o, e = t["observados"], t["esperados"]
+    t["smr"] = o / e
+    t["smr_lo"] = np.where(o > 0, chi2.ppf(alfa / 2, 2 * o) / (2 * e), 0.0)
+    t["smr_hi"] = chi2.ppf(1 - alfa / 2, 2 * (o + 1)) / (2 * e)
+    t["tasa_ajustada"] = t["smr"] * df["y"].mean()
+    return t.loc[_orden(t.index)]
 
 
 def asociacion_chi2(etiquetas_pacientes: np.ndarray, desenlace: np.ndarray) -> tuple[float, float, float]:
