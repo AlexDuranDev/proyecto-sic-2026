@@ -1,7 +1,9 @@
 .ipynb_checkpoints/
 __pycache__/
+.vscode/
 venv/
 .env
 .DS_Store
 data/raw/*.csv
 data/raw/*.parquet
+data/processed/*.csv
